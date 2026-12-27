@@ -1,0 +1,116 @@
+name: PyroBeast
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "VulkanMod branch, tag, or commit to build"
+        required: true
+        default: "dev"
+        type: string
+  schedule:
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pyrobeast-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build PyroBeast
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out VulkanMod source
+        env:
+          SOURCE_REF: ${{ inputs.source_ref || 'dev' }}
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none https://github.com/xCollateral/VulkanMod.git source
+          cd source
+          git fetch --depth=1 origin "$SOURCE_REF"
+          git checkout --detach FETCH_HEAD
+          echo "SOURCE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "Building VulkanMod source commit: $(git rev-parse HEAD)"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: source/**/*.gradle*
+
+      - name: Set PyroBeast display name and add attribution
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test -f src/main/resources/fabric.mod.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("src/main/resources/fabric.mod.json")
+          data = json.loads(path.read_text(encoding="utf-8"))
+          data["name"] = "PyroBeast"
+          path.write_text(
+              json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print(f"Updated display name in {path}; mod id remains unchanged.")
+          PY
+
+          cat > NOTICE-PYROBEAST.txt <<'EOF'
+          PyroBeast is an unofficial modified build of VulkanMod.
+          Upstream project: https://github.com/xCollateral/VulkanMod
+
+          This workflow changes the displayed mod name to PyroBeast.
+          The original mod id and other upstream metadata are preserved.
+          Upstream copyright notices and license files must remain with
+          redistributed builds. See the included upstream license files
+          for the applicable license terms.
+          EOF
+
+      - name: Build
+        working-directory: source
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          ./gradlew build --no-daemon
+
+      - name: Collect build outputs
+        working-directory: source
+        run: |
+          set -euo pipefail
+          mkdir -p ../release
+          find . -type f -path '*/build/libs/*.jar' \
+            ! -name '*-sources.jar' \
+            ! -name '*-javadoc.jar' \
+            -exec cp {} ../release/ \;
+          test -n "$(find ../release -maxdepth 1 -type f -name '*.jar' -print -quit)"
+          cp LICENSE* ../release/ 2>/dev/null || true
+          cp NOTICE-PYROBEAST.txt ../release/
+
+      - name: Upload PyroBeast artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pyrobeast
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build summary
+        if: always()
+        run: |
+          {
+            echo "## PyroBeast build"
+            echo
+            echo "- Upstream: https://github.com/xCollateral/VulkanMod"
+            echo "- Source commit: ${SOURCE_COMMIT:-not checked out}"
+            echo "- Java: 21"
+            echo "- Artifact: pyrobeast"
+          } >> "$GITHUB_STEP_SUMMARY"
