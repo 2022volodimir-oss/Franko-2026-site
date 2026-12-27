@@ -1,0 +1,33 @@
+name: Luparis
+on:
+  workflow_dispatch:
+  push:
+    paths: ['**/luparis.zip', '.github/workflows/luparis-build.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q "$(find . -name luparis.zip | head -1)" -d luparis
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.14' }
+      - run: gradle build --no-daemon
+        working-directory: luparis
+      - uses: actions/upload-artifact@v4
+        with: { name: luparis-core, path: luparis/build/libs/*.jar }
+  minecraft-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '25' }
+      - name: List Minecraft 26.3 render class signatures
+        run: |
+          url=$(curl -sf https://piston-meta.mojang.com/mc/game/version_manifest_v2.json | jq -r '.versions[]|select(.id=="26.3").url')
+          curl -sf -o client.jar "$(curl -sf "$url" | jq -r .downloads.client.url)"
+          unzip -Z1 client.jar | grep -E '^net/minecraft/client/renderer/(chunk/.*|LevelRenderer|SectionOcclusionGraph|ViewArea)[^/]*\.class$' | sed 's/\.class$//' > classes.txt
+          test -s classes.txt
+          xargs javap -p -cp client.jar < classes.txt > render-api.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: render-api-26.3, path: render-api.txt }
