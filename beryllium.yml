@@ -1,0 +1,32 @@
+name: Beryllium
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/beryllium-embeddium.yml']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get official source
+        run: git clone --branch '21.4/neoforge' https://github.com/FiniteReality/embeddium.git src
+      - name: Apply Beryllium branding and fix NeoForged Maven URL
+        working-directory: src
+        run: |
+          sed -i 's/displayName="Embeddium"/displayName="Beryllium (Embeddium fork)"/' src/main/resources/META-INF/neoforge.mods.toml
+          grep -q 'fork)' src/main/resources/META-INF/neoforge.mods.toml
+          sed -i 's#https://maven.neoforged.net"#https://maven.neoforged.net/releases"#' buildSrc/build.gradle.kts
+          grep -q 'https://maven.neoforged.net/releases' buildSrc/build.gradle.kts
+          echo 'Unofficial fork. LGPL-3.0 applies. Changes: display name and NeoForged Maven repository URL.' > NOTICE-BEAST.md
+          git diff > ../changes.patch
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - run: bash ./gradlew build --no-daemon
+        working-directory: src
+      - uses: actions/upload-artifact@v4
+        with:
+          name: beryllium-embeddium
+          path: |
+            src/**/build/libs/*.jar
+            src/LICENSE*
+            src/NOTICE-BEAST.md
+            changes.patch
