@@ -1,0 +1,44 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Extract source ZIP
+        run: |
+          Expand-Archive -Path "BeastLauncher-Release-1.0-GitHub-Actions.zip" -DestinationPath .
+
+      - name: Install dependencies
+        working-directory: BeastLauncher
+        run: npm install --no-audit --no-fund
+
+      - name: Run tests
+        working-directory: BeastLauncher
+        run: npm test
+
+      - name: Build EXE
+        working-directory: BeastLauncher
+        run: npm run dist
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeastLauncher-exe
+          path: BeastLauncher/dist/*.exe
+          if-no-files-found: error
